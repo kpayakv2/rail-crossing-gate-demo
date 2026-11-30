@@ -39,10 +39,10 @@
   .badge-red { background: #D92D20; color: #FFF; border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 700; }
   .role-pill { font-size: 12px; background: rgba(255,255,255,0.12); padding: 7px 12px; border-radius: 8px; white-space: nowrap; }
   .main { max-width: 1340px; margin: 0 auto; padding: 20px 24px 56px; display: flex; flex-direction: column; gap: 20px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; min-width: 0; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
   .kpi-num { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .btn { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 16px; min-height: 40px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; border: 1px solid transparent; }
   .btn-primary { background: var(--navy); color: #FFF; }
@@ -79,6 +79,17 @@
   .seg-tab.active { background: #FFF; color: var(--text); box-shadow: 0 1px 2px rgba(16,24,40,0.1); }
   .muted-empty { color: var(--muted); font-style: italic; font-weight: 400; }
   code { background: #EEF2F6; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  @media (max-width: 640px) {
+    .header { padding: 10px 14px; gap: 8px 12px; }
+    .main { padding: 14px 12px 44px; gap: 14px; }
+    .card { padding: 14px; }
+    .nav-btn { padding: 7px 10px; font-size: 13px; }
+    .role-pill { max-width: 100%; overflow: hidden; }
+    .seg-tabs { width: 100%; }
+    .seg-tab { flex: 1 1 auto; text-align: center; }
+    .banner { flex-direction: column; align-items: flex-start; }
+    .map-stage { height: 340px; }
+  }
   @media print {
     .header, .no-print { display: none !important; }
     .main { max-width: 100%; padding: 0; }
@@ -189,9 +200,15 @@
     lineParsed: null,
     lineDiffs: null,
     lineImported: false,
+    lineFlash: '',
+    lineErr: '',
     noNewConfirmed: false,
     latestConfirmation: null,
     selectedCandidates: {},
+    propEdits: {},
+    propGate: {},
+    propChoice: {},
+    propEditOpen: {},
     closedTodayList: [],
     // Gate state
     selectedGateKm: '537+279.35',
@@ -851,8 +868,8 @@
 
     // ยอดชำรุดทั้งประเทศแยกตามชนิด: 13 หน่วยคงที่ตามไฟล์ที่มา + ขอนแก่นสดจากฐานข้อมูล
     const otherUnitsBrokenByType = state.dataMode === 'verified151'
-      ? { 'ก.0': 2, 'ก.1': 3, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 20, 'ข.2': 0 }
-      : { 'ก.0': 1, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 15, 'ข.2': 0 };
+      ? { 'ก.0': 2, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 20, 'ข.2': 0 }
+      : { 'ก.0': 1, 'ก.1': 2, 'ก.2': 0, 'ก.3': 0, 'ก.4': 0, 'ข.1': 14, 'ข.2': 0 };
     const kkBrokenByType = {};
     TYPE_NAMES.forEach(tn => { kkBrokenByType[tn] = state.incidents.filter(x => x.type === tn).length; });
 
@@ -922,13 +939,14 @@
       };
     });
 
-    // สาเหตุ × สภาพการใช้งาน (ขอนแก่น + 151.pdf)
+    // สาเหตุ × สภาพการใช้งาน (ข้อมูลสดขอนแก่น + หมายเหตุแขวงอื่นตาม 151.pdf)
     const causeMatrix = [
-      { cause: 'โจรกรรม/ทำลายทรัพย์สิน', down: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ไม่ได้').length, part: 0, note: 'ขอนแก่น ' + matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน').length + ' + ลำปาง 4 + ทุ่งสง 2' },
-      { cause: 'อุทกภัย', down: state.dataMode === 'verified151' ? 1 : 0, part: 0, note: state.dataMode === 'verified151' ? 'ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (151.pdf น.10)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา' },
-      { cause: 'ระบบไฟฟ้า', down: 0, part: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ได้บางส่วน').length, note: 'ตัวต้านทาน/แหล่งจ่ายไฟ' },
-      { cause: 'ระบบควบคุม', down: 0, part: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม').length, note: 'หัวนับเพลาล้อ/วงจรไฟตอน' },
-      { cause: 'กลไกคาน / อุบัติเหตุ', down: 0, part: 0, note: 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"' }
+      { cause: 'โจรกรรม/ทำลายทรัพย์สิน', down: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'โจรกรรม/ทำลายทรัพย์สิน' && x.use === 'ใช้ได้บางส่วน').length, note: 'แขวงอื่นตาม 151.pdf: ลำปาง 4, ทุ่งสง 2 (ยังไม่แยกสภาพการใช้งาน)' },
+      { cause: 'อุทกภัย', down: matchingKKIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'อุทกภัย' && x.use === 'ใช้ได้บางส่วน').length, note: state.dataMode === 'verified151' ? 'แขวงอื่นตาม 151.pdf น.10: ฉะเชิงเทรา ก.1 กม.160+772 น้ำท่วมมอเตอร์ (1 แห่ง)' : 'เปิดโหมด 151.pdf เพื่อดูเคสฉะเชิงเทรา' },
+      { cause: 'ระบบไฟฟ้า', down: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'ระบบไฟฟ้า' && x.use === 'ใช้ได้บางส่วน').length, note: 'ตัวต้านทาน/แหล่งจ่ายไฟ' },
+      { cause: 'ระบบควบคุม', down: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'ระบบควบคุม' && x.use === 'ใช้ได้บางส่วน').length, note: 'หัวนับเพลาล้อ/วงจรไฟตอน' },
+      { cause: 'กลไกคาน / อุบัติเหตุ', down: matchingKKIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => (x.cause === 'กลไกคาน' || x.cause === 'อุบัติเหตุ') && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับอาการ "รถชนคานแต่ยังใช้งานได้"' },
+      { cause: 'งานก่อสร้างภายนอก', down: matchingKKIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ไม่ได้').length, part: matchingKKIncidents.filter(x => x.cause === 'งานก่อสร้างภายนอก' && x.use === 'ใช้ได้บางส่วน').length, note: 'รองรับช่องผู้ก่อความเสียหาย (หน่วยงาน/เลขสัญญา)' }
     ];
 
     // Map coordinates & pins
@@ -993,13 +1011,16 @@
       ? ['<option value="all">ทุกตอน (' + activeTons.length + ' ตอน)</option>'].concat(activeTons.map(t => `<option value="${escapeHtml(t.short_name)}" ${state.ft === t.short_name ? 'selected' : ''}>ตอน${escapeHtml(t.short_name)} (${t.total})</option>`)).join('')
       : '<option value="all">เลือกแขวงก่อนเพื่อเจาะดูตอน (ครบทั้ง 14 แขวง)</option>';
 
+    const baseBrokenTotal = 17 + state.incidents.length;
+    const ver151BrokenTotal = 24 + state.incidents.length;
+
     return `
       <div class="banner banner-amber">
         <div>
           <strong>โหมดข้อมูลตั้งต้น:</strong>
           <span class="seg-tabs" style="margin-left:8px">
-            <button type="button" class="seg-tab ${state.dataMode === 'baseline' ? 'active' : ''}" data-mode="baseline">ชุดภาพร่าง (26 พ.ย. · ชำรุด 24)</button>
-            <button type="button" class="seg-tab ${state.dataMode === 'verified151' ? 'active' : ''}" data-mode="verified151">ชุดตรวจแก้ 151.pdf จริง (+หาดใหญ่ 6 +ฉะเชิงเทรา 9 = 31)</button>
+            <button type="button" class="seg-tab ${state.dataMode === 'baseline' ? 'active' : ''}" data-mode="baseline">ชุดภาพร่าง (26 พ.ย. · ชำรุด ${baseBrokenTotal})</button>
+            <button type="button" class="seg-tab ${state.dataMode === 'verified151' ? 'active' : ''}" data-mode="verified151">ชุดตรวจแก้ 151.pdf จริง (+หาดใหญ่ 6 +ฉะเชิงเทรา 9 = ${ver151BrokenTotal})</button>
           </span>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
@@ -1065,11 +1086,13 @@
       </section>
 
       <section class="card">
-        <h2 style="margin:0 0 10px;font-size:17px">แยกสาเหตุคู่กับสภาพการใช้งาน</h2>
-        <table>
-          <thead><tr><th>สาเหตุ</th><th class="num">ใช้ไม่ได้</th><th class="num">ใช้ได้บางส่วน</th><th>รายละเอียด / ตัวอย่าง</th></tr></thead>
-          <tbody>${causeMatrix.map(r => `<tr><td><strong>${r.cause}</strong></td><td class="num" style="color:var(--red);font-weight:700">${r.down}</td><td class="num" style="color:var(--amber);font-weight:700">${r.part}</td><td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
-        </table>
+        <h2 style="margin:0 0 10px;font-size:17px">แยกสาเหตุคู่กับสภาพการใช้งาน (ข้อมูลสดแขวงขอนแก่น · แขวงอื่นดูหมายเหตุ 151.pdf)</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>สาเหตุ</th><th class="num">ใช้ไม่ได้ (ขอนแก่น)</th><th class="num">ใช้ได้บางส่วน (ขอนแก่น)</th><th>หมายเหตุ / แขวงอื่น (151.pdf)</th></tr></thead>
+            <tbody>${causeMatrix.map(r => `<tr><td><strong>${r.cause}</strong></td><td class="num" style="color:var(--red);font-weight:700">${r.down}</td><td class="num" style="color:var(--amber);font-weight:700">${r.part}</td><td style="font-size:13px;color:var(--muted)">${r.note}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
       </section>
 
       <section class="card">
@@ -1078,7 +1101,7 @@
           <span style="font-size:13px;color:var(--muted)">${state.mapLevel === 'th' ? 'คลิกวงกลมบนแผนที่เพื่อเจาะดูรายแขวง' : (state.mapLevel === 'kk' ? 'คลิกหมุดเพื่อเจาะดูเครื่องกั้น' : 'ระดับเครื่องกั้น')}</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:16px">
-          <div style="flex:2 1 520px;min-width:0">
+          <div style="flex:2 1 min(100%,520px);min-width:0;max-width:100%">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:13px">
               <strong>${state.mapLevel === 'th' ? 'ทั้งประเทศ (14 แขวง)' : (state.mapLevel === 'kk' ? 'ทั้งประเทศ › แขวงขอนแก่น' : 'ทั้งประเทศ › แขวงขอนแก่น › กม.' + selGate.km)}</strong>
               <div>
@@ -1094,7 +1117,7 @@
               <span>🟢 ชำรุด 0 แห่ง</span><span>🔴 ชำรุด (มีพิกัดเจาะดูได้)</span><span>⚫ ชำรุด (รอพิกัด)</span><span>❔ ยังไม่ยืนยันข้อมูลประจำวัน (ยังไม่ส่ง)</span>
             </div>
           </div>
-          <aside style="flex:1 1 280px;background:#F4F6F8;border:1px solid #E6EAF0;border-radius:10px;padding:16px">
+          <aside style="flex:1 1 min(100%,280px);min-width:0;max-width:100%;background:#F4F6F8;border:1px solid #E6EAF0;border-radius:10px;padding:16px">
             ${selGate ? `
               <h3 style="margin:0 0 4px">${escapeHtml(selGate.type)} กม.${escapeHtml(selGate.km)}</h3>
               <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">${escapeHtml(selGate.between)} · แขวงขอนแก่น</p>
@@ -1192,6 +1215,7 @@
       <section class="grid-2">
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">แยกตามตอนนายตรวจสาย (${u.tons.length} ตอน)</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ตอน</th><th>พื้นที่รับผิดชอบ</th><th class="num">ระยะทาง</th><th class="num">ทั้งหมด</th><th class="num">ก.0–ก.4</th><th class="num">ข.1–ข.2</th></tr></thead>
             <tbody>
@@ -1202,15 +1226,18 @@
               }).join('')}
             </tbody>
           </table>
+          </div>
         </div>
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">แยกตามชนิดเครื่องกั้น (${escapeHtml(u.name)})</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ชนิด</th><th class="num">ทั้งหมด</th><th>คำอธิบาย</th></tr></thead>
             <tbody>
               ${TYPE_NAMES.map(tn => `<tr><td><strong>${tn}</strong></td><td class="num">${u.byType[tn] || 0}</td><td style="font-size:12px;color:var(--muted)">${tn === 'ก.0' ? 'ควบคุมระยะไกลผ่าน CCTV' : tn.startsWith('ก') ? 'ชนิดมีพนักงานควบคุม/แผงเข็น' : 'ชนิดคาน/ไฟวาบอัตโนมัติ'}</td></tr>`).join('')}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
 
@@ -1258,12 +1285,144 @@
               </div>
             </div>
             <div>
-              ${!state.lineDiffs ? `
+              ${state.apiMode ? (() => {
+                const pendingProps = state.proposals.filter(p => p.status === 'pending');
+                const reviewedProps = state.proposals.filter(p => p.status !== 'pending');
+                const matchedFaultProps = pendingProps.filter(p => p.gate_id && (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress'));
+                const orderedProps = [...pendingProps, ...reviewedProps];
+                return `
+                  ${state.lineFlash ? `<div class="banner banner-green" style="margin-bottom:8px"><div>${escapeHtml(state.lineFlash)}</div></div>` : ''}
+                  ${state.lineErr ? `<div class="banner banner-red" style="margin-bottom:8px"><div>${escapeHtml(state.lineErr)}</div></div>` : ''}
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+                    <div style="font-size:13px;font-weight:700">ข้อเสนอในฐานข้อมูล: รอยืนยัน ${pendingProps.length} · ดำเนินการแล้ว ${reviewedProps.length}</div>
+                    ${(isKhaengRole && matchedFaultProps.length) ? `<button type="button" class="btn btn-green btn-sm" id="btnPropConfirmAllMatched">ยืนยันเหตุขัดข้อง/ความคืบหน้าที่จับคู่ได้ทั้งหมด (${matchedFaultProps.length})</button>` : ''}
+                  </div>
+                  ${!orderedProps.length ? `
+                    <div style="border:1px dashed #98A2B3;border-radius:10px;padding:24px;min-height:200px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
+                      ยังไม่มีข้อเสนอจากรายงานประจำวัน — กด "อ่านข้อความและสร้างข้อเสนอ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน 180 เครื่องของ สสญ.ขอ. (เกณฑ์ ≤ 50 ม.)
+                    </div>
+                  ` : `
+                    <div style="overflow-x:auto">
+                      <table>
+                        <thead><tr><th>ข้อเสนอ</th><th>กม.</th><th>รายละเอียดที่สกัดได้</th><th>สถานะ</th><th>การยืนยัน</th></tr></thead>
+                        <tbody>
+                          ${orderedProps.map(p => {
+                            let payload = {};
+                            try { payload = JSON.parse(p.proposed_payload_json || '{}'); } catch (_) {}
+                            const ed = state.propEdits[p.id] || {};
+                            let kindBadge = '<span class="pill pill-gray">ข้อเสนอ</span>';
+                            if (p.proposal_kind === 'open_fault' && !p.gate_id) kindBadge = '<span class="pill pill-amber">กม. ไม่ตรงทะเบียน</span>';
+                            else if (p.proposal_kind === 'open_fault' && payload.is_closed_today) kindBadge = '<span class="pill pill-green">แก้ไขแล้ววันนี้ (บันทึกประวัติ)</span>';
+                            else if (p.proposal_kind === 'open_fault') kindBadge = '<span class="pill pill-red">เสนอเปิดเหตุใหม่</span>';
+                            else if (p.proposal_kind === 'fault_progress') kindBadge = '<span class="pill pill-gray">ความคืบหน้าเหตุเดิม</span>';
+                            else if (p.proposal_kind === 'registry_change') kindBadge = '<span class="pill pill-amber">ข้อเสนอปรับทะเบียน</span>';
+
+                            const kmLabel = payload.km || p.raw_km || (payload.gate_type ? 'ชนิด ' + payload.gate_type : '—');
+                            const kmDiffHtml = (p.km_diff_meters != null && p.km_diff_meters > 0)
+                              ? `<div style="font-size:11px;color:var(--muted)">ห่างทะเบียน ${p.km_diff_meters} ม.</div>`
+                              : '';
+
+                            let detailHtml = '—';
+                            if (p.proposal_kind === 'open_fault') {
+                              const symV = ed.symptom ?? payload.symptom ?? 'ยังไม่ระบุ';
+                              const causeV = ed.cause ?? payload.cause ?? 'ไม่ทราบสาเหตุ';
+                              const telV = ed.report_telegram ?? payload.report_telegram ?? '—';
+                              const dtV = payload.reported_at || '—';
+                              const workV = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
+                              detailHtml = `${escapeHtml(symV)} · ${escapeHtml(causeV)} · โทรเลข ${escapeHtml(telV)} (${escapeHtml(dtV)}) · ${escapeHtml(workV)}`;
+                            } else if (p.proposal_kind === 'fault_progress') {
+                              const sumV = payload.diff_summary || payload.note || 'อัปเดตความคืบหน้า';
+                              const workV = ed.repair_status ?? payload.repair_status ?? '—';
+                              detailHtml = `${escapeHtml(sumV)} · ${escapeHtml(workV)}`;
+                            } else if (p.proposal_kind === 'registry_change') {
+                              detailHtml = escapeHtml(payload.reason || '—');
+                            }
+
+                            const gateSelectHtml = (p.status === 'pending' && isKhaengRole && !p.gate_id && Array.isArray(payload.candidates) && payload.candidates.length)
+                              ? `<select class="sel-prop-gate" data-id="${p.id}" style="margin-top:4px;min-height:30px;font-size:12px">
+                                  <option value="">-- เลือกเครื่องกั้นจากทะเบียน --</option>
+                                  ${payload.candidates.map(c => `<option value="${c.gate_id || ''}" ${String(state.propGate[p.id] || '') === String(c.gate_id || '') ? 'selected' : ''}>${escapeHtml(c.km)} (${escapeHtml(c.between)} · ห่าง ${c.diff_m} ม.${c.transposed_hint ? ' · อาจสลับหลัก' : ''})</option>`).join('')}
+                                </select>`
+                              : '';
+
+                            const statusChoiceHtml = (p.status === 'pending' && isKhaengRole && p.registry_change_kind === 'status_change')
+                              ? `<select class="sel-prop-choice" data-id="${p.id}" style="margin-top:4px;min-height:30px;font-size:12px">
+                                  <option value="retire" ${(state.propChoice[p.id] || 'retire') === 'retire' ? 'selected' : ''}>(ข) เลิกใช้ถาวร (ปรับทะเบียนเป็นไม่ได้ใช้งาน)</option>
+                                  <option value="open_fault" ${state.propChoice[p.id] === 'open_fault' ? 'selected' : ''}>(ก) เปิดเหตุค้างรอจัดซื้อจัดจ้างทดแทน</option>
+                                </select>`
+                              : '';
+
+                            const isEditableKind = p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress';
+                            let editBoxHtml = '';
+                            if (p.status === 'pending' && isKhaengRole && isEditableKind && state.propEditOpen[p.id]) {
+                              const workCur = ed.repair_status ?? payload.repair_status ?? 'รอดำเนินการ';
+                              const noteCur = ed.note ?? payload.note ?? '';
+                              const telField = p.proposal_kind === 'fault_progress' ? 'related_telegram' : 'report_telegram';
+                              const telCur = ed[telField] ?? payload[telField] ?? '';
+                              const causeCur = ed.cause ?? payload.cause ?? 'ไม่ทราบสาเหตุ';
+                              const symCur = ed.symptom ?? payload.symptom ?? '';
+                              editBoxHtml = `
+                                <div style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:6px;background:#F9FAFB;display:grid;gap:6px">
+                                  ${p.proposal_kind === 'open_fault' ? `
+                                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                                      <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="symptom" value="${escapeHtml(symCur)}" placeholder="อาการ" style="min-height:30px;font-size:12px">
+                                      <select class="inp-prop-edit" data-id="${p.id}" data-field="cause" style="min-height:30px;font-size:12px">
+                                        ${CAUSE_OPTIONS.map(c => `<option value="${escapeHtml(c)}" ${causeCur === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                                      </select>
+                                    </div>
+                                  ` : ''}
+                                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                                    <select class="inp-prop-edit" data-id="${p.id}" data-field="repair_status" style="min-height:30px;font-size:12px">
+                                      ${['รอดำเนินการ', 'กำลังดำเนินการ', 'รออะไหล่', 'แก้ไขแล้ว'].map(w => `<option value="${escapeHtml(w)}" ${workCur === w ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+                                    </select>
+                                    <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="${telField}" value="${escapeHtml(telCur)}" placeholder="โทรเลขแจ้งขัดข้อง / เกี่ยวข้อง" style="min-height:30px;font-size:12px">
+                                  </div>
+                                  <input type="text" class="inp-prop-edit" data-id="${p.id}" data-field="note" value="${escapeHtml(noteCur)}" placeholder="หมายเหตุเพิ่มเติม" style="min-height:30px;font-size:12px">
+                                </div>`;
+                            }
+
+                            let statusBadge = '<span class="pill pill-amber">รอยืนยัน</span>';
+                            if (p.status === 'confirmed') statusBadge = '<span class="pill pill-green">ยืนยันแล้ว</span>';
+                            else if (p.status === 'dismissed') statusBadge = '<span class="pill pill-gray">ปัดตก</span>';
+                            else if (p.status === 'withdrawn') statusBadge = '<span class="pill pill-gray">ถอนแล้ว</span>';
+
+                            let actionHtml = `<span style="font-size:11px;color:var(--muted)">${escapeHtml(p.reviewed_by || '—')}</span>`;
+                            if (p.status === 'pending') {
+                              actionHtml = isKhaengRole
+                                ? `<div style="display:flex;flex-wrap:wrap;gap:4px">
+                                    <button type="button" class="btn btn-green btn-sm btn-prop-confirm" data-id="${p.id}">ยืนยัน</button>
+                                    ${isEditableKind ? `<button type="button" class="btn btn-outline btn-sm btn-prop-edit" data-id="${p.id}">${state.propEditOpen[p.id] ? 'ซ่อนแก้ไข' : 'แก้ไข'}</button>` : ''}
+                                    <button type="button" class="btn btn-outline btn-sm btn-prop-dismiss" data-id="${p.id}">ปัดตก</button>
+                                  </div>`
+                                : '<span class="muted-empty">ดูอย่างเดียว</span>';
+                            }
+
+                            return `<tr>
+                              <td>${kindBadge}</td>
+                              <td><strong>${escapeHtml(kmLabel)}</strong>${kmDiffHtml}</td>
+                              <td style="font-size:12px">${detailHtml}${gateSelectHtml}${statusChoiceHtml}${editBoxHtml}</td>
+                              <td>${statusBadge}</td>
+                              <td>${actionHtml}</td>
+                            </tr>`;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  `}
+                  <div style="margin-top:10px">
+                    ${state.lineImported
+                      ? `<div class="banner banner-green"><strong>ยืนยันข้อมูลประจำวันแล้ว (${escapeHtml(state.latestConfirmation && state.latestConfirmation.confirm_date || '')}) · บันทึกแหล่งที่มา LINE โดย ${escapeHtml(state.latestConfirmation && state.latestConfirmation.confirmed_by || 'STLx07')}</strong></div>`
+                      : (isKhaengRole
+                          ? `<div style="font-size:12px;color:var(--muted)">เมื่อกด "ยืนยัน" ข้อเสนอจากรายงานประจำวัน ระบบจะบันทึกการยืนยันข้อมูลประจำวันให้อัตโนมัติ</div>`
+                          : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูข้อเสนอได้อย่างเดียว</div>`)}
+                  </div>
+                `;
+              })() : (!state.lineDiffs ? `
                 <div style="border:1px dashed #98A2B3;border-radius:10px;padding:24px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)">
                   กด "อ่านข้อความและเทียบกับเว็บ" เพื่อสกัด กม./อาการ/สาเหตุ/โทรเลข และจับคู่กับทะเบียน 180 เครื่องของ สสญ.ขอ. (เกณฑ์ ≤ 50 ม.)
                 </div>
               ` : `
-                <div style="font-size:13px;font-weight:700;margin-bottom:8px">ผลการอ่านวันที่ ${escapeHtml(state.lineParsed.reportDate || '—')} · พบ ${state.lineParsed.items.length} เครื่อง</div>
+                <div style="font-size:13px;font-weight:700;margin-bottom:8px">สรุปการอ่านวันที่ ${escapeHtml(state.lineParsed.reportDate || '—')} · พบ ${state.lineParsed.items.length} เครื่อง</div>
                 <div style="overflow-x:auto">
                   <table>
                     <thead><tr><th>กม.</th><th>อ่านได้จาก LINE</th><th>เทียบกับเว็บ</th><th>ระบบจะทำ / ตัวเลือก</th></tr></thead>
@@ -1292,9 +1451,9 @@
                     ? `<div class="banner banner-green"><strong>นำเข้าแล้ว · บันทึกแหล่งที่มา LINE โดย STLx07</strong></div>`
                     : (isKhaengRole
                         ? `<button type="button" class="btn btn-green" id="btnConfirmImport">ยืนยันนำเข้าข้อมูลเข้าเว็บ</button>`
-                        : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูผลเทียบได้อย่างเดียว</div>`)}
+                        : `<div class="banner banner-blue"><strong>สิทธิ์ฝ่าย สส.:</strong> ดูข้อมูลเทียบได้อย่างเดียว</div>`)}
                 </div>
-              `}
+              `)}
             </div>
           </div>
           <div id="kmTestBox" style="margin-top:12px"></div>
@@ -1484,7 +1643,7 @@
       ${state.closeErr ? `<div class="banner banner-red"><strong>${escapeHtml(state.closeErr)}</strong></div>` : ''}
 
       <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-        <section class="card" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px">
+        <section class="card" style="flex:1 1 min(100%,320px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:8px">
           ${rows.length ? rows.map(r => `
             <button type="button" class="btn-pick-close" data-id="${r.id}" style="font:inherit;text-align:left;padding:10px 12px;border-radius:10px;cursor:pointer;border:${cur && r.id === cur.id ? '2px solid var(--navy)' : '1px solid var(--border)'};background:${cur && r.id === cur.id ? '#EEF2F6' : '#FFF'}">
               <div style="display:flex;justify-content:space-between"><strong>กม.${escapeHtml(r.km)}</strong><span style="color:var(--red);font-weight:700;font-size:13px">ค้าง ${r.days} วัน</span></div>
@@ -1495,7 +1654,7 @@
         </section>
 
         ${cur ? `
-          <div style="flex:2 1 540px;display:flex;flex-direction:column;gap:16px">
+          <div style="flex:2 1 min(100%,540px);min-width:0;max-width:100%;display:flex;flex-direction:column;gap:16px">
             <section class="card">
               <h2 style="margin:0 0 4px;font-size:19px">${escapeHtml(cur.type)} กม.${escapeHtml(cur.km)}</h2>
               <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${escapeHtml(cur.between)} · ตอน${escapeHtml(cur.ton)} · แจ้ง ${escapeHtml(cur.tel)} ${escapeHtml(cur.date)} · ${escapeHtml(cur.cause)}</div>
@@ -1508,7 +1667,8 @@
                 <h3 style="margin:0;font-size:17px">1. บันทึกความคืบหน้า (งานยังไม่เสร็จ)</h3>
                 <button type="button" class="btn btn-outline btn-sm" id="btnPresetProcurement">ตั้งค่า: ส่งเรื่องจัดซื้อจัดจ้าง</button>
               </div>
-              <div class="chip-group">${['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่'].map(w => `<button type="button" class="chip cl-work ${curWork === w ? 'on' : ''}" data-val="${w}">${w}</button>`).join('')}</div>
+              <div class="chip-group">${['รอดำเนินการ','กำลังดำเนินการ','รออะไหล่','แก้ไขแล้ว'].map(w => `<button type="button" class="chip cl-work ${curWork === w ? 'on' : ''}" data-val="${w}">${w}</button>`).join('')}</div>
+              ${curWork === 'แก้ไขแล้ว' ? '<div class="hint" style="color:var(--amber)">สถานะ "แก้ไขแล้ว" เหตุยังค้างอยู่จนกว่าจะกรอกเลขที่โทรเลขยกเลิกขัดข้องในหัวข้อ 2 เพื่อปิดงาน</div>' : ''}
               <div class="chip-group">${['ใช้งานได้ปกติ','ใช้ได้บางส่วน','ใช้ไม่ได้'].map(u => `<button type="button" class="chip cl-use ${curUse === u ? 'on' : ''}" data-val="${u}">${u}</button>`).join('')}</div>
               <div class="chip-group">${['จัดแล้ว','ยังไม่จัด','จัดไม่ได้','ไม่ต้องจัด'].map(g => `<button type="button" class="chip cl-guard ${curGuard === g ? 'on' : ''}" data-val="${g}">${g}</button>`).join('')}</div>
               <div class="grid-2">
@@ -1603,6 +1763,7 @@
       <section class="grid-2">
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">Minimum Viable Schema เชื่อมเว็บกลาง ยท. × สส.</h2>
+          <div style="overflow-x:auto">
           <table>
             <thead><tr><th>ฟิลด์ (Field)</th><th>รูปแบบ / ตัวอย่าง</th><th>เจ้าของข้อมูล / เฟส</th></tr></thead>
             <tbody>
@@ -1616,12 +1777,13 @@
               <tr><td><code>watchdog_checkin</code></td><td><code>qr_id + gps (3–200 ม.)</code></td><td>พนักงานบำรุงรักษาหน้างาน · Phase 3</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
 
         <div class="card">
           <h2 style="margin:0 0 10px;font-size:17px">ฐานข้อมูลตั้งต้นสำหรับงานสำรวจปรับ ก.1–ก.3 → ก.0 (สิ้น ม.ค. 2570)</h2>
           <p style="margin:0 0 8px;font-size:13px;color:var(--muted)">เครื่องกั้นชนิดมีพนักงานควบคุมทั่วประเทศรวม <strong>${totSurvey} แห่ง</strong> (จากไฟล์เขตพื้นที่รับผิดชอบ-สส.xlsx) พร้อมส่งต่อ พดร. และ กศป. คัดเลือกเครื่องกั้น</p>
-          <div style="max-height:300px;overflow-y:auto">
+          <div style="max-height:300px;overflow:auto">
             <table>
               <thead><tr><th>แขวง</th><th class="num">ก.1</th><th class="num">ก.2</th><th class="num">ก.3</th><th class="num">รวมเป้าหมายสำรวจ</th></tr></thead>
               <tbody>
@@ -1673,9 +1835,13 @@
         }
         state.closedTodayList = [];
         state.selectedCandidates = {};
+        state.propEdits = {};
+        state.propGate = {};
+        state.propChoice = {};
+        state.propEditOpen = {};
         state.lineParsed = null;
         state.lineDiffs = null;
-        state.repFlash = state.repErr = state.closeFlash = state.closeErr = '';
+        state.lineFlash = state.lineErr = state.repFlash = state.repErr = state.closeFlash = state.closeErr = '';
         state.closeSelId = state.incidents.length ? state.incidents[0].id : -1;
         render();
       };
@@ -1780,31 +1946,128 @@
       const ta = document.getElementById('lineTextarea');
       if (ta) ta.oninput = e => { state.lineText = e.target.value; };
       const btnParse = document.getElementById('btnParseLine');
-      if (btnParse) btnParse.onclick = () => { runLineComparison(); render(); };
-      const btnResetSample = document.getElementById('btnResetLineSample');
-      if (btnResetSample) btnResetSample.onclick = () => { state.lineText = DATA.lineSample; state.lineParsed = null; state.lineDiffs = null; state.lineImported = false; render(); };
-      const btnImp = document.getElementById('btnConfirmImport');
-      if (btnImp) {
-        btnImp.onclick = async () => {
-          applyLineImport();
+      if (btnParse) {
+        btnParse.onclick = async () => {
           if (state.apiMode) {
+            state.lineErr = '';
+            state.lineFlash = '';
             try {
-              await apiRequest('POST', '/api/daily-confirmations', {
-                khaeng: state.activeKhaeng,
-                confirm_date: '2026-11-09',
-                method: 'line_import',
-                confirmed_by: 'STLx07 (สสญ.ขอ.)'
+              const res = await apiRequest('POST', '/api/line-reports', {
+                raw_text: state.lineText,
+                sender_display_name: 'STLx07 (วางในเว็บ)'
               });
               await loadFromApi();
+              const cnt = Array.isArray(res.created_proposals) ? res.created_proposals.length : 0;
+              state.lineFlash = `อ่านข้อความรายงานประจำวัน${res.report_date ? ' (' + res.report_date + ')' : ''} และสร้างข้อเสนอใหม่ ${cnt} ข้อเสนอลงฐานข้อมูลแล้ว กรุณาตรวจและกดยืนยันทีละข้อเสนอ`;
             } catch (err) {
-              alert('บันทึกการยืนยันไม่สำเร็จ: ' + err.message);
-              return;
+              state.lineErr = err.message || 'ไม่สามารถอ่านรายงานประจำวันได้';
             }
+            render();
+            return;
           }
+          runLineComparison();
+          render();
+        };
+      }
+      const btnResetSample = document.getElementById('btnResetLineSample');
+      if (btnResetSample) btnResetSample.onclick = () => {
+        state.lineText = DATA.lineSample;
+        state.lineParsed = null;
+        state.lineDiffs = null;
+        state.lineFlash = '';
+        state.lineErr = '';
+        if (!state.apiMode) state.lineImported = false;
+        render();
+      };
+      const btnImp = document.getElementById('btnConfirmImport');
+      if (btnImp) {
+        btnImp.onclick = () => {
+          applyLineImport();
           render();
         };
       }
       document.querySelectorAll('.sel-cand').forEach(s => s.onchange = () => { state.selectedCandidates[s.dataset.key] = s.value; });
+      document.querySelectorAll('.sel-prop-gate').forEach(s => s.onchange = () => { state.propGate[s.dataset.id] = s.value; });
+      document.querySelectorAll('.sel-prop-choice').forEach(s => s.onchange = () => { state.propChoice[s.dataset.id] = s.value; });
+      document.querySelectorAll('.btn-prop-edit').forEach(b => b.onclick = () => {
+        state.propEditOpen[b.dataset.id] = !state.propEditOpen[b.dataset.id];
+        render();
+      });
+      document.querySelectorAll('.inp-prop-edit').forEach(el => {
+        const syncEdit = () => {
+          state.propEdits[el.dataset.id] = state.propEdits[el.dataset.id] || {};
+          state.propEdits[el.dataset.id][el.dataset.field] = el.value;
+        };
+        el.oninput = syncEdit;
+        el.onchange = syncEdit;
+      });
+      document.querySelectorAll('.btn-prop-confirm').forEach(b => {
+        b.onclick = async () => {
+          const p = state.proposals.find(x => String(x.id) === String(b.dataset.id));
+          if (!p) return;
+          const edits = Object.assign({}, state.propEdits[p.id] || {});
+          if (!p.gate_id && state.propGate[p.id]) {
+            edits.gate_id = Number(state.propGate[p.id]);
+          }
+          const body = { action: 'confirm', reviewed_by: 'STLx07 (สสญ.ขอ.)' };
+          if (Object.keys(edits).length) body.edits = edits;
+          if (p.registry_change_kind === 'status_change') {
+            body.choice = state.propChoice[p.id] || 'retire';
+          }
+          state.lineErr = '';
+          try {
+            await apiRequest('POST', `/api/proposals/${p.id}/review`, body);
+            await loadFromApi();
+            state.propEditOpen[p.id] = false;
+            delete state.propEdits[p.id];
+            state.lineFlash = `ยืนยันข้อเสนอ #${p.id} เรียบร้อยแล้ว`;
+          } catch (err) {
+            state.lineErr = err.message || 'ไม่สามารถยืนยันข้อเสนอได้';
+          }
+          render();
+        };
+      });
+      document.querySelectorAll('.btn-prop-dismiss').forEach(b => {
+        b.onclick = async () => {
+          state.lineErr = '';
+          try {
+            await apiRequest('POST', `/api/proposals/${b.dataset.id}/review`, {
+              action: 'dismiss',
+              reviewed_by: 'STLx07 (สสญ.ขอ.)'
+            });
+            await loadFromApi();
+            state.propEditOpen[b.dataset.id] = false;
+            state.lineFlash = `ปัดตกข้อเสนอ #${b.dataset.id} แล้ว`;
+          } catch (err) {
+            state.lineErr = err.message || 'ไม่สามารถปัดตกข้อเสนอได้';
+          }
+          render();
+        };
+      });
+      const btnConfirmAllMatched = document.getElementById('btnPropConfirmAllMatched');
+      if (btnConfirmAllMatched) {
+        btnConfirmAllMatched.onclick = async () => {
+          const matched = state.proposals.filter(p => p.status === 'pending' && p.gate_id && (p.proposal_kind === 'open_fault' || p.proposal_kind === 'fault_progress'));
+          if (!matched.length) return;
+          state.lineErr = '';
+          let confirmedCount = 0;
+          try {
+            for (const p of matched) {
+              const edits = Object.assign({}, state.propEdits[p.id] || {});
+              const body = { action: 'confirm', reviewed_by: 'STLx07 (สสญ.ขอ.)' };
+              if (Object.keys(edits).length) body.edits = edits;
+              await apiRequest('POST', `/api/proposals/${p.id}/review`, body);
+              confirmedCount++;
+            }
+            await loadFromApi();
+            state.lineFlash = `ยืนยันข้อเสนอที่จับคู่ได้ทั้งหมด (${confirmedCount}) เรียบร้อยแล้ว`;
+          } catch (err) {
+            await loadFromApi().catch(() => {});
+            state.lineErr = `ยืนยันได้ ${confirmedCount} ข้อเสนอ ก่อนพบข้อผิดพลาด: ${err.message || err}`;
+          }
+          render();
+        };
+      }
 
       const btn5 = document.getElementById('btnRun5KmTests');
       if (btn5) btn5.onclick = () => {
@@ -1815,8 +2078,8 @@
         }).join('');
         document.getElementById('kmTestBox').innerHTML = `
           <div style="border:1px solid var(--border);border-radius:8px;padding:12px;background:#F9FAFB">
-            <strong style="font-size:13px">ผลทดสอบตัวจับคู่ กม. 5 เคสจริง (เกณฑ์ ≤ 50 ม.):</strong>
-            <table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>ผลจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>เหตุผล</th></tr></thead><tbody>${html}</tbody></table>
+            <strong style="font-size:13px">ตัวอย่างการจับคู่ กม. 5 เคสจริง (เกณฑ์ ≤ 50 ม.):</strong>
+            <div style="overflow-x:auto"><table style="margin-top:6px"><thead><tr><th>ข้อความเข้า</th><th>สถานะจับคู่</th><th>เครื่องกั้นในทะเบียน / ตัวเลือก</th><th>คำอธิบาย</th></tr></thead><tbody>${html}</tbody></table></div>
           </div>`;
       };
     }
